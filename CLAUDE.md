@@ -1,8 +1,8 @@
 # seyri-harem-backend
 
-Seyr-i Harem Turizm'in REST API'si ve yönetim paneli: Laravel 12, PHP 8.3+. Frontend (`../seyri-harem-frontend`) bu API'yi `/api/v1` altından okur; yöneticiler tur, fiyat, SSS ve yazıları panelden yönetir.
+Seyr-i Harem Turizm'in REST API'si: Laravel 12, PHP 8.3+. Ziyaretçi sitesi ve admin paneli (ikisi de `../seyri-harem-frontend` içinde, React) bu API'yi `/api/v1` altından kullanır. API; üyelik, turlar ve kontenjan, rezervasyonlar ve referans kodları, ödeme kayıtları ve admin işlemlerini sunar.
 
-Kararlar ve faz promptları `../seyri-harem-docs` reposundadır. Bir faza başlamadan önce oradaki promptu oku: `prompts/backend/phase-NN-*.md`. Prompt adımları sırasıyla uygulanır; her adım bir commit'tir.
+Kararlar ve faz promptları `../seyri-harem-docs` reposundadır. Bir faza başlamadan önce oradaki promptu oku: `prompts/backend/phase-NN-*.md`. Prompt adımları sırasıyla uygulanır; her adım bir commit'tir. Commit ve PR metinlerine Claude etiketi eklenmez (`Co-Authored-By: Claude`, `Claude-Session`, "Generated with Claude Code" yasak).
 
 > **Durum:** Laravel iskeleti henüz kurulmadı (Faz 3). Geliştirme makinesinde PHP 8.3+ ve Composer gerekli (Laravel Herd veya Docker da olur).
 
@@ -26,30 +26,51 @@ app/Modules/<Modül>/
   Http/Controllers/   ince: Form Request ile doğrula, Action çağır, Resource döndür
   Http/Requests/
   Http/Resources/     API yanıtının tek biçimlendirildiği yer
-  Actions/            tek amaçlı iş mantığı sınıfları (ListUpcomingTours, CreateInquiry)
+  Policies/           yetki kuralları
+  Actions/            tek amaçlı iş mantığı sınıfları (ReserveSeats, RecordPayment)
   Database/migrations/  Database/factories/  Database/seeders/
   routes.php
-  <Modül>ServiceProvider.php   rotaları ve migration'ları kaydeder
+  <Modül>ServiceProvider.php   rotaları, migration'ları ve policy'leri kaydeder
 ```
 
-Modüller: `Tours`, `Packages`, `Inquiries`, `Faq`, `Articles`, `Testimonials`, `Settings`.
+| Modül | Sorumluluk |
+|---|---|
+| `Identity` | Kayıt, giriş, şifre sıfırlama, e-posta doğrulama, roller (`customer`, `staff`, `admin`) |
+| `Tours` | Tarihli turlar, oda fiyatları, kontenjan, yayın durumu |
+| `Bookings` | Rezervasyon, yolcular, referans kodu, koltuk ayırma, tutma süresi, durum geçişleri |
+| `Payments` | `PaymentGateway` sürücüleri, ödeme talimatı, ödeme kayıtları |
+| `Customers` | Üye ve misafir müşteri görünümü, misafir rezervasyonlarının hesaba bağlanması |
+| `Content` | SSS, Bilgi Merkezi yazıları, misafir yorumları, kampanya şeridi |
+| `Settings` | İletişim bilgileri, açık ödeme yöntemleri, tutma süresi |
+| `Audit` | İşlem günlüğü (durum değişikliği, ödeme, yolcu verisi görüntüleme ve dışa aktarma) |
 
 - Bir modül başka bir modülün modeline doğrudan değil, onun Action'ları veya olayları (events) üzerinden erişir.
 - Yeni modül = yeni klasör + ServiceProvider kaydı (`bootstrap/providers.php`).
 
+## Rezervasyon ve ödeme kuralları (ADR-0003)
+
+Ayrıntılar `../seyri-harem-docs/adr/0003-booking-and-payment.md` dosyasındadır; kodda şunlar korunur:
+
+- Koltuk ayırma tek transaction içinde ve tur satırı kilitlenerek (`lockForUpdate`) yapılır; eşzamanlı iki istek kontenjanı aşamaz. Bunun testi zorunludur.
+- Durum geçişleri yalnızca ADR'deki yollardan, tek bir Action üzerinden yapılır ve `Audit`'e yazılır.
+- `pending_payment` rezervasyonların süresi zamanlanmış bir işle (scheduler) `expired` yapılır.
+- Ödeme yöntemi eklemek = yeni `PaymentGateway` sınıfı + `Settings` kaydı; rezervasyon akışına dokunulmaz.
+
 ## API kuralları
 
-- Tüm uçlar `/api/v1` altında, JSON, `snake_case` alanlar.
+- Tüm uçlar `/api/v1` altında, JSON, `snake_case` alanlar. Admin uçları `/api/v1/admin` altındadır.
 - Yanıt şekli docs reposundaki `api-contract.md` ile birebir aynıdır; sözleşme değişirse önce orası, sonra kod ve frontend mock'ları güncellenir.
-- Liste uçları sayfalı döner (`data`, `meta`, `links`).
-- Para tutarları tamsayı alt birim (kuruş/cent) + `currency` alanı olarak saklanır ve döner.
+- Liste uçları sayfalı döner (`data`, `meta`, `links`) ve filtreleri query string ile alır.
+- Para tutarları tamsayı alt birim (cent) + `currency` alanı olarak saklanır ve döner.
 - Tarihler ISO 8601. Uygulama saat dilimi `Europe/Istanbul`.
-- Başvuru (inquiry) ucu rate limit'lidir ve KVKK onayı zorunludur.
 
-## Yönetim paneli
+## Güvenlik ve KVKK
 
-Filament önerilir; Faz 4'te ADR ile kesinleşir. Panel yalnızca yetkili kullanıcılara açıktır.
+- Kimlik doğrulama Laravel Sanctum SPA modu (HttpOnly çerez + CSRF). Yetki her uçta Policy ile denetlenir; frontend'deki rota koruması güvenlik sayılmaz.
+- Pasaport numarası ve doğum tarihi `encrypted` cast ile saklanır.
+- Giriş, kayıt, şifre sıfırlama, rezervasyon oluşturma ve rezervasyon sorgulama uçları rate limit'lidir.
+- Rezervasyon sorgulama referans kodu + telefon eşleşmesi ister; yalnızca referans koduyla veri dönmez.
 
 ## Test
 
-Pest. Her uç için en az bir feature testi (başarılı yanıt şekli + doğrulama hatası). Test verisi factory'lerle üretilir.
+Pest. Her uç için en az bir feature testi (başarılı yanıt şekli, doğrulama hatası, yetkisiz erişim). Test verisi factory'lerle üretilir.
