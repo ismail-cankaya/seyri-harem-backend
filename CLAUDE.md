@@ -36,8 +36,8 @@ app/Modules/<Modül>/
 | Modül | Sorumluluk |
 |---|---|
 | `Identity` | Kayıt, giriş, şifre sıfırlama, e-posta doğrulama, roller (`customer`, `staff`, `admin`) |
-| `Tours` | Tarihli turlar, oda fiyatları, kontenjan, yayın durumu |
-| `Bookings` | Rezervasyon, yolcular, referans kodu, koltuk ayırma, tutma süresi, durum geçişleri |
+| `Tours` | Tarihli turlar, koltuk kontenjanı, oda modu, oda envanteri ve özellikleri, ek hizmetler, yayın durumu |
+| `Bookings` | Rezervasyon, odalar ve yolcular, referans kodu, müsaitlik ve ayırma, tutma süresi, durum geçişleri, oda yerleşimi |
 | `Payments` | `PaymentGateway` sürücüleri, ödeme talimatı, ödeme kayıtları |
 | `Customers` | Üye ve misafir müşteri görünümü, misafir rezervasyonlarının hesaba bağlanması |
 | `Content` | SSS, Bilgi Merkezi yazıları, misafir yorumları, kampanya şeridi |
@@ -47,11 +47,12 @@ app/Modules/<Modül>/
 - Bir modül başka bir modülün modeline doğrudan değil, onun Action'ları veya olayları (events) üzerinden erişir.
 - Yeni modül = yeni klasör + ServiceProvider kaydı (`bootstrap/providers.php`).
 
-## Rezervasyon ve ödeme kuralları (ADR-0003)
+## Rezervasyon ve ödeme kuralları (ADR-0003, ADR-0005)
 
-Ayrıntılar `../seyri-harem-docs/adr/0003-booking-and-payment.md` dosyasındadır; kodda şunlar korunur:
+Ayrıntılar `../seyri-harem-docs/adr/0003-booking-and-payment.md` ve `0005-hotel-style-booking-and-rooms.md` dosyalarındadır; kodda şunlar korunur:
 
-- Koltuk ayırma tek transaction içinde ve tur satırı kilitlenerek (`lockForUpdate`) yapılır; eşzamanlı iki istek kontenjanı aşamaz. Bunun testi zorunludur.
+- Koltuk ve oda ayırma tek transaction içinde ve tur satırı kilitlenerek (`lockForUpdate`) yapılır; eşzamanlı iki istek kontenjanı aşamaz. Bunun testi zorunludur.
+- Müsaitlik: özel oda tamamen rezervasyona aittir; paylaşımlı yataklar yalnızca aynı cinsiyetle paylaşılır; bebek koltuk saymaz. Kural frontend `entities` hesabıyla birebir aynıdır.
 - Durum geçişleri yalnızca ADR'deki yollardan, tek bir Action üzerinden yapılır ve `Audit`'e yazılır.
 - `pending_payment` rezervasyonların süresi zamanlanmış bir işle (scheduler) `expired` yapılır.
 - Ödeme yöntemi eklemek = yeni `PaymentGateway` sınıfı + `Settings` kaydı; rezervasyon akışına dokunulmaz.
